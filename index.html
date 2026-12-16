@@ -1926,7 +1926,7 @@ const { TreeMagic, goldLight }=modules["./tree-magic"];
 
 
 const canvas = document.querySelector                   ('#tree') ;
-const ctx = canvas.getContext('2d') ;
+let ctx = canvas.getContext('2d') ;
 const flow = new TreeFlow(ctx);
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const close = (a       , b       , radius        ) =>
@@ -2013,7 +2013,7 @@ function treeInk(now        )      {
 }
 
 function applyTheme(index        ) {
-  if (index === themeIndex || !ready) return;
+  if (movie || index === themeIndex || !ready) return;
   const now = performance.now();
   fromAccents = accentInks(now);
   fromTinsel = tinselInks(now);
@@ -2025,6 +2025,7 @@ function applyTheme(index        ) {
 }
 
 function replay() {
+  if(movie)return;
   finishGesture(true);
   openedAt = performance.now();
   ready = false;
@@ -2067,8 +2068,9 @@ function resize() {
   const vertical = recording && clientWidth / clientHeight <= .75;
   const headroom = vertical ? Math.min(clientWidth * .38, clientHeight * .205, 188) * 4 / 3 + 53 : 0;
   const reserved = recording ? 20 : compact ? 67 : 91;
-  const scale = treeScaleFactor * Math.min((clientWidth - 10) / 770, (clientHeight - reserved - headroom) / 756);
-  const pad = headroom + (clientHeight - reserved - headroom - 756 * scale) * .46;
+  const phone = !recording && (clientWidth <= 600 || (matchMedia('(pointer: coarse)').matches && Math.min(clientWidth,clientHeight)<=600));
+  const scale = phone ? Math.min((clientWidth-16)/790, (clientHeight-reserved-64)/770) : treeScaleFactor * Math.min((clientWidth - 10) / 770, (clientHeight - reserved - headroom) / 756);
+  const pad = phone ? 64 + (clientHeight-reserved-64-770*scale)/2 : headroom + (clientHeight - reserved - headroom - 756 * scale) * .46;
   scene = {
     x: (clientWidth - sceneWidth * scale) / 2,
     y: Math.max(4, pad),
@@ -2826,13 +2828,19 @@ if(!spin3)return;
 e.stopImmediatePropagation();
 const prev3=aim3;
 aim3=type==='pointercancel'||(type==='pointerup'&&e.pointerType==='touch')?null:inScene(e,true);
-if(type==='pointermove'&&ready&&prev3&&drag3===null&&e.pointerType==='mouse'){
+if(e.isPrimary===false){aim3=prev3;return}
+const contact=e.pointerType==='touch'||e.pointerType==='pen';
+if(contact&&e.cancelable)e.preventDefault();
+if(type==='pointermove'&&ready&&prev3&&(contact?drag3!==null:drag3===null)){
 brushAcross(inScene(e),{x:aim3.x-prev3.x,y:aim3.y-prev3.y},.62);
 }
 if(type==='pointerdown'){drag3=e.clientX;canvas.setPointerCapture(e.pointerId)}
 else if(type==='pointermove'){if(drag3!==null){turn3+=(e.clientX-drag3)*7/Math.min(innerWidth,innerHeight);drag3=e.clientX}}
 else drag3=null;
-},true)}
+},{capture:true,passive:false})}
+function releaseTouch3(){if(spin3){drag3=null;aim3=null}}
+canvas.addEventListener('lostpointercapture',e=>{if(e.isPrimary!==false&&e.pointerType!=='mouse')releaseTouch3()});
+window.addEventListener('blur',releaseTouch3);
 const pine3=[],letters3='MERRYCHRISTMASAVWXY1470MNHKAFVWT02379QZLNYTVX468';
 for(let j=0;j<14;j++){
 const R=23+j*23;
@@ -2959,9 +2967,11 @@ function drawFestive(now,age){
   }
   ctx.restore();
 }
-function render(now        , age        ) {
+function render(now, age, forMovie=false) {
+ if(!forMovie){
   ctx.resetTransform();
   ctx.clearRect(0, 0, canvas.width, canvas.height);
+  }
   setSceneTransform();
   if (layoutFrames > 0) {
     const circles           = baubles.map(bauble => ({ ...bauble.center, radius: bauble.radius + 4.5 }));
@@ -3045,9 +3055,97 @@ function frame(now        ) {
     paintedAt = now;
     render(now, age);
     drawFestive(now,age);
+    paintMovie(now);
   }
   requestAnimationFrame(frame);
 }
+
+let movie=null, movieURL='';
+const movieButton=document.createElement('button');
+movieButton.type='button';
+movieButton.style.cssText=mode3.style.cssText+';color:white;background:#161616;border:1px solid #ffffff55';
+bar3.style.flexWrap='wrap';bar3.style.right='12px';bar3.style.pointerEvents='none';
+bar3.id='tree-actions';
+bar3.style.right='16px';
+movieButton.style.marginLeft='auto';
+bar3.append(movieButton);
+const phoneStyle=document.createElement('style');
+phoneStyle.textContent='@media(max-width:380px){#tree-actions{left:8px!important;right:8px!important;gap:4px!important}#tree-actions button{font-size:11px!important;padding:9px 7px!important}}';
+document.head.append(phoneStyle);
+for(const b of bar3.children)b.style.pointerEvents='auto';
+const movieBox=document.createElement('div');
+movieBox.style='position:fixed;z-index:55;top:72px;left:50%;transform:translateX(-50%);background:#202020;color:white;font:14px system-ui;padding:12px;border-radius:14px;width:max-content;max-width:90vw;text-align:center';
+movieBox.hidden=true;document.body.append(movieBox);
+function noticeMovie(text,url,name){
+ movieBox.replaceChildren(document.createTextNode(text+' '));movieBox.hidden=false;
+ if(url){
+ const a=document.createElement('a');a.href=url;a.download=name;a.target='_blank';a.textContent='Download';a.style='color:white;padding:9px';movieBox.append(a);
+ }
+ const b=document.createElement('button');b.textContent='닫기';b.style='border:0;color:#ddd;background:none;padding:6px;cursor:pointer';b.onclick=()=>movieBox.hidden=true;movieBox.append(b);
+}
+function resetMovie(){
+ if(movie){clearTimeout(movie.timer);movie.stream.getTracks().forEach(track=>track.stop());}
+ movie=null;mode3.disabled=play3.disabled=false;movieButton.textContent='Download';
+}
+resetMovie();
+function endMovie(reason){
+ const m=movie;if(!m||m.ending)return;
+ m.ending=true;m.reason=reason;clearTimeout(m.timer);
+ if(m.rec.state!=='inactive')m.rec.stop();else resetMovie();
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&movie)endMovie('화면을 열어 둔 채 다시 시도해 주세요.')});
+function paintMovie(now){
+ const m=movie;if(!m||m.ending)return;
+ const age=(now-m.start)/1000;
+ if(age<0)return;
+ const oldCtx=ctx,oldScene=scene,oldFollow={...follow3},oldWeight=weight3,oldTurn=turn3,oldLast=last3;
+ try{
+  ctx=m.context;scene=m.scene;
+  ctx.resetTransform();ctx.globalAlpha=1;ctx.shadowBlur=0;ctx.fillStyle='#000';ctx.fillRect(0,0,1080,1920);
+  setSceneTransform();
+  const time=Math.max(0,age-openingDuration/1000);
+  if(spin3){
+   drawSnow(age,time,css(treeInk(now)));
+   paint3(now,age,time,accentInks(now).map(css));
+  }else render(now,age,true);
+  drawFestive(now,age);
+  movieButton.textContent='Cancel '+Math.max(1,Math.ceil(10-age))+'s';
+ }catch(e){endMovie('영상 생성 오류 · 다시 시도해 주세요.')}
+ finally{ctx=oldCtx;scene=oldScene;follow3=oldFollow;weight3=oldWeight;turn3=oldTurn;last3=oldLast;}
+}
+movieButton.onclick=()=>{
+ if(movie){endMovie('저장을 취소했어요.');return}
+ if(!ready||performance.now()-themeChangedAt<transitionMs){noticeMovie('애니메이션이 끝나면 다시 눌러 주세요.');return}
+ movieBox.hidden=true;
+ if(!window.MediaRecorder||!canvas.captureStream){noticeMovie('Safari 또는 Chrome에서 열어 주세요.');return}
+ let stream;
+ try{
+ const out=document.createElement('canvas');out.width=1080;out.height=1920;
+ const context=out.getContext('2d',{alpha:false});
+ stream=out.captureStream(30);
+ let rec;
+ for(const mimeType of ['video/mp4;codecs=avc1.42E028','video/mp4','video/webm;codecs=vp8','video/webm']){
+  if(!MediaRecorder.isTypeSupported(mimeType))continue;
+  try{rec=new MediaRecorder(stream,{mimeType,videoBitsPerSecond:10000000});break}catch{}
+ }
+ if(!rec)throw Error();
+ const chunks=[],m={rec,stream,context,scene:{clientWidth:1080,clientHeight:1920,pixelRatio:1,scale:1.24,x:-18,y:430}};
+ movie=m;mode3.disabled=play3.disabled=true;
+ rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+ rec.onerror=()=>{m.reason='녹화 실패 · 다른 브라우저에서 시도해 주세요.';if(movie===m){resetMovie();noticeMovie(m.reason)}};
+ rec.onstop=()=>{
+  if(movie!==m)return;
+  resetMovie();
+  if(m.reason||!chunks.length){noticeMovie(m.reason||'영상이 생성되지 않았어요.');return}
+  const mime=(chunks[0].type||rec.mimeType).split(';')[0],ext=mime.includes('mp4')?'mp4':'webm';
+  if(movieURL)URL.revokeObjectURL(movieURL);
+  movieURL=URL.createObjectURL(new Blob(chunks,{type:mime}));
+  noticeMovie('영상 완성 · '+ext.toUpperCase(),movieURL,'Christmas-'+themes[themeIndex].name.replaceAll(' ','-')+'.'+ext);
+ };
+ rec.start();m.start=performance.now();m.timer=setTimeout(()=>endMovie(''),10000);
+ movieButton.textContent='Cancel 10s';
+ }catch(e){if(stream)stream.getTracks().forEach(t=>t.stop());resetMovie();noticeMovie('이 브라우저에서는 녹화할 수 없어요.')}
+};
 
 installGrain();
 new ResizeObserver(resize).observe(canvas);
